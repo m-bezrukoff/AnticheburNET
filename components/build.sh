@@ -138,7 +138,7 @@ cp "$component_root/components/sing-box/files/etc/config/sing-box" "$sb_root/etc
 chmod 755 "$sb_root/etc/init.d/sing-box"
 mkdir -p "$sb_root/usr/share/licenses/sing-box-extended"
 install -m644 "$work/sing-box/LICENSE" "$sb_root/usr/share/licenses/sing-box-extended/LICENSE"
-package_component sing-box-extended 1.14.3-r9 'AnticheburNET extended sing-box with Hysteria 2 and XHTTP' \
+package_component sing-box-extended 1.14.3-r10 'AnticheburNET extended sing-box with Hysteria 2 and XHTTP' \
   'ca-bundle kmod-tun !sing-box !sing-box-tiny' GPL-3.0-or-later /etc/config/sing-box
 
 for kind in xray awg; do
@@ -166,7 +166,7 @@ install -m755 "$work/awg-tools/src/wg" "$work/anticheburnet-amneziawg-root/usr/b
 mkdir -p "$work/anticheburnet-amneziawg-root/usr/share/licenses/anticheburnet-amneziawg"
 install -m644 "$work/awg-go/LICENSE" "$work/anticheburnet-amneziawg-root/usr/share/licenses/anticheburnet-amneziawg/daemon-MIT"
 install -m644 "$work/awg-tools/COPYING" "$work/anticheburnet-amneziawg-root/usr/share/licenses/anticheburnet-amneziawg/tools-GPL-2.0"
-package_component anticheburnet-amneziawg 3.1.20260828-r5 'Official AmneziaWG 3.1 userspace client with subscription import' \
+package_component anticheburnet-amneziawg 3.1.20260828-r6 'Official AmneziaWG 3.1 userspace client with subscription import' \
   'anticheburnet kmod-tun ip-full' 'MIT AND GPL-2.0' /etc/config/anticheburnet_awg
 
 # Inspect the exact ARM binaries on the build host through qemu-user.

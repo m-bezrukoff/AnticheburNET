@@ -11,7 +11,7 @@ For installation on the router, run the single SSH command in
 from GitHub, verifies their SHA-256 checksums and installs the complete suite.
 The commands below are for building packages on a Linux development host.
 
-Build on Linux with Go 1.26.11 and the Filogic SDK pinned in `versions.env`:
+Build on Linux with Go 1.26.12 and the Filogic SDK pinned in `versions.env`:
 
 ```sh
 bash build.sh 1.0.1 dist/filogic
@@ -66,7 +66,7 @@ Services and user configuration are documented in [the OpenWrt 25.12 guide](../d
 
 ## Dynamic subscription providers
 
-Component `sing-box-extended` 1.14.3-r9 (`anticheburnet.9`) includes the managed
+Component `sing-box-extended` 1.14.3-r10 (`anticheburnet.10`) includes the managed
 provider installed by `prepare-providers.py`. Build this component together with
 the backend; older component APKs do not implement its atomic update API.
 After installing both, Apply configuration once to migrate an existing flat
@@ -119,7 +119,7 @@ validate live Google Drive/S3 credentials or router throughput.
 Pass `--legacy-server PATH` to `tests/xray_compat_runtime.py` to exercise the
 current clients against a 26.11.9 server. See [migration and test coverage](../docs/XRAY-26.12.22-COMPATIBILITY.md).
 
-Builds require Go 1.26.11 and pin security updates for x/crypto, x/net, x/sys, Brotli and klauspost/compress in versions.env. prepare-security.py adds REALITY ML-DSA-65 verification; invalid or missing proofs fail authentication. The managed provider uses the scoped lifecycle of extended 2.7.3 while retaining atomic graph/ruleset updates, selection and existing connections. Optional builds run tests/xray_compat_runtime.py against the exact ARM64 artifacts through QEMU.
+Builds require Go 1.26.12 and pin security updates for x/crypto, x/net, x/sys, Brotli and klauspost/compress in versions.env. prepare-security.py adds REALITY ML-DSA-65 verification; invalid or missing proofs fail authentication. The managed provider uses the scoped lifecycle of extended 2.7.3 while retaining atomic graph/ruleset updates, selection and existing connections. Optional builds run tests/xray_compat_runtime.py against the exact ARM64 artifacts through QEMU.
 
 Revision 7 disables MPTCP by default in sing-box, including API listeners. CI traces
 the packed ARM64 core under QEMU to verify TCP sockets for IPv4, IPv6, TCP Fast Open

@@ -1,6 +1,6 @@
 # AnticheburNET components
 
-AnticheburNET is intended for all devices running OpenWrt 25.12. Supported protocols include VLESS, Hysteria 2, XHTTP and AmneziaWG 3.1, with an optional full Xray 26.11.9 core. Current prebuilt components support mediatek/filogic and mediatek/mt7622 with aarch64_cortex-a53.
+AnticheburNET is intended for all devices running OpenWrt 25.12. Supported protocols include VLESS, Hysteria 2, XHTTP and AmneziaWG 3.1, with an optional full Xray 26.12.22 core. Current prebuilt components support mediatek/filogic and mediatek/mt7622 with aarch64_cortex-a53.
 The component build and services are separate from the architecture-independent AnticheburNET backend.
 Both targets use the same ARM64 userspace APKs. Go executables use `CGO_ENABLED=0`,
 and AmneziaWG tools are statically linked. No target-specific kernel modules are
@@ -45,10 +45,10 @@ Corresponding upstream source and licenses:
 - [sing-box extended source](https://github.com/shtorm-7/sing-box-extended/tree/d9442d14b19ddd02605bf3ee893a171947038e19), GPL-3.0-or-later.
 - [AmneziaWG Go 3.1 source](https://github.com/amnezia-vpn/amneziawg-go/tree/b5928efb6ca19f0153958460c3d141f04abc5c2e), MIT.
 - [AmneziaWG tools 3.1 source](https://github.com/amnezia-vpn/amneziawg-tools/tree/ee0f0a9aa34ff0a0da4b3433b9512781cfe02843), GPL-2.0.
-- [Xray 26.11.9 source](https://github.com/XTLS/Xray-core/tree/v26.11.9), MPL-2.0.
+- [Xray 26.12.22 source](https://github.com/XTLS/Xray-core/tree/v26.12.22), MPL-2.0.
 
 The extended snapshot retains its XHTTP implementation. Native Xray is a separate process
-and uses a SOCKS bridge; sing-box does not embed Xray 26.11.9. AWG 3.1 is also a separate
+and uses a SOCKS bridge; sing-box does not embed Xray 26.12.22. AWG 3.1 is also a separate
 official userspace daemon; it is not the more limited AWG endpoint embedded in extended.
 This avoids relying on new AWG fields that the embedded endpoint does not expose.
 
@@ -104,21 +104,25 @@ The source build excludes Xray unless `BUILD_XRAY=1` is set. Its separate APK is
 
 Connection JSON entries support `{ "type": "xray", "tag": "name", "config": { "outbounds": [...] } }`.
 The editor also accepts the native config directly after selecting the Xray engine.
-Up to eight distinct profiles run as private procd instances. Only loopback SOCKS
-ingress and the TPROXY bypass mark are managed; XDRIVE, Finalmask, mux.cool,
-VLESS Encryption and other native settings remain in Xray. Invalid configs are
+Up to eight distinct profiles run as private procd instances. The preparer
+sets loopback SOCKS ingress and the TPROXY bypass mark. It migrates single
+legacy vnext/servers accounts, enabled VLESS/VMess mux and Freedom finalRules
+on a working copy. Existing UCI and standalone imports on flash stay intact.
+XDRIVE, Finalmask, Multiplex and VLESS Encryption run in Xray. Invalid configs are
 rejected before Apply stops services. Unchanged profiles keep their process;
 failed replacements restore the previous definition. Subscription hot updates
 preserve native instances and require Apply if a native config changed.
 Runtime manifests/configs use mode 0600 and a private RAM directory.
 The native traffic test exercises XDRIVE local storage with VLESS Encryption and
-mux.cool, through the same config preparer and sing-box SOCKS bridge. It does not
+Multiplex, through the same config preparer and sing-box SOCKS bridge. It does not
 validate live Google Drive/S3 credentials or router throughput.
+Pass `--legacy-server PATH` to `tests/xray_compat_runtime.py` to exercise the
+current clients against a 26.11.9 server. See [migration and test coverage](../docs/XRAY-26.12.22-COMPATIBILITY.md).
 
 Builds require Go 1.26.11 and pin security updates for x/crypto, x/net, x/sys, Brotli and klauspost/compress in versions.env. prepare-security.py adds REALITY ML-DSA-65 verification; invalid or missing proofs fail authentication. The managed provider uses the scoped lifecycle of extended 2.7.3 while retaining atomic graph/ruleset updates, selection and existing connections. Optional builds run tests/xray_compat_runtime.py against the exact ARM64 artifacts through QEMU.
 
 Revision 7 disables MPTCP by default in sing-box, including API listeners. CI traces
 the packed ARM64 core under QEMU to verify TCP sockets for IPv4, IPv6, TCP Fast Open
-and Clash API, with explicit MPTCP as a positive control. The optional Xray 26.11.9
+and Clash API, with explicit MPTCP as a positive control. The optional Xray 26.12.22
 release independently disables MPTCP by default. Explicit MPTCP options can still
 enable it; updating these applications does not replace a required kernel fix.

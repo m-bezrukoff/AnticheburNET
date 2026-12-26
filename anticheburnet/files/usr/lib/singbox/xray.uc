@@ -29,6 +29,9 @@ function profiles(path) {
         if (type(items[i]) != "object" || items[i].port != native.PORT_BASE + i || native.config_error(items[i].config) != "")
             die("Invalid native Xray instance\n");
         items[i].config = native.prepare(items[i].config, items[i].port);
+        // A running process can still have the old executable mapped after
+        // an APK upgrade, even if its prepared JSON happens to be identical.
+        if (path != STATE) items[i].version = native.VERSION;
     }
     return items;
 }
@@ -36,7 +39,7 @@ function payload(items, assets) {
     let instances = {};
     for (let item in items) instances["xray" + item.port] = {
         command: [ BINARY, "run", "-config", config_path(item) ],
-        env: { XRAY_LOCATION_ASSET: assets },
+        env: { XRAY_LOCATION_ASSET: assets, ANTICHEBURNET_XRAY_VERSION: native.VERSION },
         file: [ config_path(item) ], respawn: [ 3600, 5, 5 ], term_timeout: 10,
         stderr: true, limits: { nofile: "65536 65536" }
     };
@@ -85,9 +88,9 @@ function stop() {
 }
 function prepare_profiles(candidate) {
     if (!length(candidate)) return "";
-    let version = capture([ BINARY, "version" ]);
-    if (version == null || match(version, /^Xray 26[.]11[.]9[ \r\n]/) == null) {
-        warn("Native Xray profiles require the matching 26.11.9 component. Update the complete release in Components.\n");
+    let version = split(trim(capture([ BINARY, "version" ]) || ""), /[ \r\n]+/);
+    if (version[0] != "Xray" || version[1] != native.VERSION) {
+        warn("Native Xray profiles require the matching ", native.VERSION, " component. Update the complete release in Components.\n");
         return null;
     }
     let assets = capture([ ASSETS ]);
@@ -99,11 +102,12 @@ function prepare_profiles(candidate) {
     if (!fs.chmod(DIRECTORY, 0700)) return null;
     // Validate all profiles before replacing any running native instance.
     for (let item in candidate) {
-        let temporary = config_path(item) + ".candidate";
+        // Xray's loader requires a supported suffix even with -format json.
+        let temporary = config_path(item) + ".candidate.json";
         if (!private_files.write_private(temporary, sprintf("%J\n", item.config))) return null;
         let result = capture([ "env", "XRAY_LOCATION_ASSET=" + assets, BINARY, "run", "-test", "-config", temporary ]);
         fs.unlink(temporary);
-        if (result == null) { warn("Native Xray configuration was rejected\n"); return null; }
+        if (result == null) { warn("Native Xray rejected the profile on local port ", item.port, " during run -test\n"); return null; }
     }
     return assets;
 }

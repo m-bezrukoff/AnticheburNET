@@ -3928,7 +3928,7 @@ function showOutboundJsonSettingsModal(
     ),
   );
   engineOption.value("sing-box", "sing-box");
-  engineOption.value("xray", "Xray 26.11.9");
+  engineOption.value("xray", "Xray 26.12.22");
   engineOption.rmempty = false;
   const tagOption = itemSection.option(
     form.Value,

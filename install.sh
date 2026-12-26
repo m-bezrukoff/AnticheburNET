@@ -1272,6 +1272,10 @@ function installer_finalize_legacy() {
     return cleaned;
 }
 
+function installer_standalone_xray() {
+    return index(["1", "true", "yes", "on"], uci_get("anticheburnet_xray.settings.enabled")) >= 0;
+}
+
 function installer_post_install() {
     let language = env("ANTICHEBURNET_INSTALLER_LANG", "");
     if (language != "") {
@@ -1294,6 +1298,11 @@ function installer_post_install() {
 
     if (path_executable(INSTALLER_RPCD_INIT))
         run_args([ INSTALLER_RPCD_INIT, "reload" ]);
+
+    let xray_init = env("ANTICHEBURNET_INSTALLER_XRAY_INIT", "/etc/init.d/anticheburnet-xray");
+    if (installer_standalone_xray() && path_executable(xray_init) &&
+        (!run_args([ xray_init, "enable" ]) || !run_args([ xray_init, "start" ])))
+        return false;
 
     if (path_executable(INSTALLER_ANTICHEBURNET_INIT)) {
         if (!run_args([ INSTALLER_ANTICHEBURNET_INIT, "enable" ]))
@@ -1367,7 +1376,7 @@ function installer_prepare_full_suite() {
 }
 
 function installer_xray_required() {
-    if (uci_get("anticheburnet_xray.settings.enabled") == "1") return true;
+    if (installer_standalone_xray()) return true;
     let cursor = uci_cursor();
     if (cursor == null || !uci_load("anticheburnet")) return false;
     let required = false;
@@ -1746,8 +1755,16 @@ else if (mode == "installer-post-install")
     exit(installer_post_install() ? 0 : 1);
 else if (mode == "installer-prepare-full-suite")
     exit(installer_prepare_full_suite() ? 0 : 1);
-else if (mode == "installer-xray-required")
-    print(installer_xray_required() ? "1\n" : "0\n");
+else if (mode == "installer-xray-required") {
+    let required = installer_xray_required();
+    if (required && fs.stat(INSTALLER_ANTICHEBURNET_LIB + "/core/xray.uc")) {
+        push(REQUIRE_SEARCH_PATH, INSTALLER_ANTICHEBURNET_LIB + "/*.uc");
+        let native = require("core.xray");
+        // Earlier installations may predate the structural preflight.
+        if (native.check_migration) native.check_migration();
+    }
+    print(required ? "1\n" : "0\n");
+}
 else if (mode == "installer-full-suite-plan")
     exit(installer_full_suite_plan() ? 0 : 1);
 else if (mode == "installer-uninstall-plan")

@@ -4,6 +4,7 @@ let fs = require("fs");
 // The parser is also called directly without -L by the subscription CLI.
 push(REQUIRE_SEARCH_PATH, fs.dirname(sourcepath()) + "/../*.uc");
 let awg = require("core.awg");
+let xray_compat = require("core.xray");
 
 function as_string(value) {
     return value == null ? "" : "" + value;
@@ -137,7 +138,7 @@ function xhttp_copy_known_settings(target, source) {
         "uplinkDataPlacement", "uplink_data_placement", "uplinkDataKey", "uplink_data_key",
         "uplinkChunkSize", "uplink_chunk_size", "sessionIDTable", "session_id_table",
         "sessionIDLength", "session_id_length", "downloadSettings", "download",
-        "xmux"
+        "xmux", "h2Params"
     ]) {
         if (xhttp_value_present(source[key]))
             target[key] = source[key];
@@ -2197,9 +2198,9 @@ function content_is_clash_yaml(data) {
     return false;
 }
 
-function xray_first_array_object(value) {
-    value = array_or_empty(value);
-    return length(value) > 0 && type(value[0]) == "object" ? value[0] : {};
+function xray_endpoint(protocol, outbound) {
+    try { return xray_compat.flat_settings(protocol, outbound.settings); }
+    catch (error) { return null; }
 }
 
 function xray_transport_from_stream(stream) {
@@ -2319,11 +2320,11 @@ function xray_tag_base(original_tag, config_index, config_count) {
 }
 
 function convert_xray_vless(outbound, tag) {
-    let vnext = xray_first_array_object(object_or_empty(outbound.settings).vnext);
-    let user = xray_first_array_object(vnext.users);
-    let server = as_string(vnext.address || "");
-    let port = xray_valid_port_value(vnext.port);
-    let uuid = as_string(user.id || "");
+    let user = xray_endpoint("vless", outbound);
+    if (!user || type(user.address) != "string" || type(user.id) != "string") return null;
+    let server = user.address;
+    let port = xray_valid_port_value(user.port);
+    let uuid = user.id;
     if (server == "" || port == null || uuid == "")
         return null;
 
@@ -2361,7 +2362,12 @@ function convert_xray_vless(outbound, tag) {
 }
 
 function convert_xray_socks(outbound, tag) {
-    let server_config = xray_first_array_object(object_or_empty(outbound.settings).servers);
+    let server_config = xray_endpoint("socks", outbound);
+    if (!server_config || type(server_config.address) != "string") return null;
+    let stream = object_or_empty(outbound.streamSettings);
+    if (index(["", "raw", "tcp"], lc(as_string(stream.network || ""))) < 0 ||
+        index(["", "none"], lc(as_string(stream.security || ""))) < 0 ||
+        length(keys(object_or_empty(stream.finalmask || stream.finalMask)))) return null;
     let server = as_string(server_config.address || "");
     let port = xray_valid_port_value(server_config.port);
     if (server == "" || port == null)
@@ -2375,11 +2381,10 @@ function convert_xray_socks(outbound, tag) {
         version: "5"
     };
 
-    let user = xray_first_array_object(server_config.users);
-    if (as_string(user.user || "") != "")
-        result.username = as_string(user.user);
-    if (as_string(user.pass || user.password || "") != "")
-        result.password = as_string(user.pass || user.password);
+    if (as_string(server_config.user || "") != "")
+        result.username = as_string(server_config.user);
+    if (as_string(server_config.pass || server_config.password || "") != "")
+        result.password = as_string(server_config.pass || server_config.password);
 
     return result;
 }
@@ -2456,6 +2461,19 @@ function xray_supported_source_tags(source_outbounds) {
         result[tag] = true;
     }
     return result;
+}
+
+// Do not expose a broken chain as a working proxy without its required hop.
+function xray_missing_detour(outbounds, supported_tags) {
+    for (let i = 0; i < length(outbounds); i++) {
+        let outbound = outbounds[i];
+        if (type(outbound) != "object") continue;
+        let detour = xray_outbound_detour(outbound);
+        if (detour == "" || supported_tags[detour]) continue;
+        let tag = xray_source_tag(outbound, lc(as_string(outbound.protocol || "server")) + "-" + (i + 1));
+        if (supported_tags[tag]) return true;
+    }
+    return false;
 }
 
 function xray_primary_source_tag(config, source_outbounds) {
@@ -2643,6 +2661,7 @@ function xray_config_outbounds(config, config_index, config_count, taken) {
     let plan = xray_plan_config_outbounds(config, config_index, config_count, taken);
     let planned = array_or_empty(plan.planned);
     let tag_map = object_or_empty(plan.tag_map);
+    if (xray_missing_detour(source_outbounds, tag_map)) return [];
     let display_name = xray_config_display_name(config, "");
     let balancer_plans = xray_balancer_plans(config, source_outbounds);
     let visible_source_tags = {};
@@ -2735,10 +2754,13 @@ function normalize_xray_configs(configs) {
 function xray_skipped_configs(configs) {
     let skipped = 0;
     for (let config in configs) {
-        for (let outbound in array_or_empty(object_or_empty(config).outbounds)) {
+        let outbounds = array_or_empty(object_or_empty(config).outbounds);
+        let tags = xray_supported_source_tags(outbounds);
+        let broken = xray_missing_detour(outbounds, tags);
+        for (let outbound in outbounds) {
             if (type(outbound) != "object") continue;
             if (index(["vless", "socks", "hysteria"], lc(as_string(outbound.protocol || ""))) >= 0 &&
-                !xray_outbound_supported(outbound)) skipped++;
+                (broken || !xray_outbound_supported(outbound))) skipped++;
         }
     }
     return skipped;
@@ -2747,10 +2769,20 @@ function xray_skipped_configs(configs) {
 function xray_native_requirements(configs) {
     let result = [];
     for (let config in configs) for (let outbound in array_or_empty(object_or_empty(config).outbounds)) {
-        let stream = object_or_empty(object_or_empty(outbound).streamSettings);
+        if (type(outbound) != "object") continue;
+        let stream = object_or_empty(outbound.streamSettings);
         if (lc(as_string(stream.network || "")) == "xdrive" && index(result, "XDRIVE") < 0) push(result, "XDRIVE");
         if (length(keys(object_or_empty(stream.finalmask || stream.finalMask))) > 0 && index(result, "Finalmask") < 0) push(result, "Finalmask");
-        if (object_or_empty(object_or_empty(outbound).mux).enabled === true && index(result, "mux.cool") < 0) push(result, "mux.cool");
+        if (object_or_empty(outbound.mux).enabled === true && index(result, "mux.cool") < 0) push(result, "mux.cool");
+        let multiplex = object_or_empty(object_or_empty(outbound.settings).multiplex);
+        if ((int(multiplex.maxInnerConns || 0) > 0 || int(multiplex.xudpMaxInnerConns || 0) > 0) &&
+            index(result, "Multiplex") < 0) push(result, "Multiplex");
+        let settings = object_or_empty(stream.xhttpSettings || stream.splithttpSettings);
+        let extra = xhttp_extra_settings(settings);
+        let download = object_or_empty(settings.downloadSettings || extra.downloadSettings);
+        let down = object_or_empty(download.xhttpSettings || download.splithttpSettings);
+        if ((settings.h2Params != null || extra.h2Params != null || down.h2Params != null ||
+             xhttp_extra_settings(down).h2Params != null) && index(result, "h2Params") < 0) push(result, "h2Params");
     }
     return result;
 }
@@ -2938,7 +2970,7 @@ function normalized_skipped_message(path) {
     let skipped = as_string(value.skipped != null ? value.skipped : "0");
     let requirements = [];
     for (let name in array_or_empty(value.native_requirements))
-        if (index([ "XDRIVE", "Finalmask", "mux.cool" ], name) >= 0 && index(requirements, name) < 0) push(requirements, name);
+        if (index([ "XDRIVE", "Finalmask", "mux.cool", "Multiplex", "h2Params" ], name) >= 0 && index(requirements, name) < 0) push(requirements, name);
     if (value.source_format == "xray-json" && skipped == "0" && length(requirements))
         return "Use a native Xray JSON profile to retain Xray-specific options: " + join(", ", requirements);
     if (match(skipped, /^[0-9]+$/) == null || int(skipped) <= 0)

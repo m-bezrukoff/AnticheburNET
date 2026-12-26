@@ -2005,6 +2005,7 @@ function prepare_xray_removal(packages) {
 
 function remove_retired_xray(packages) {
     for (let script in [ "/etc/init.d/anticheburnet-xray", "/etc/init.d/xray" ]) {
+        if (index(packages, script == "/etc/init.d/xray" ? "xray-core" : "anticheburnet-xray") < 0) continue;
         if (!file_exists(script)) continue;
         for (let action in [ "stop", "disable" ])
             if (!command_success_from_args([ script, action ])) return false;
@@ -2057,6 +2058,12 @@ function install_anticheburnet(requested_version, resolved_release) {
             action_fail("anticheburnet", "install", "Release package checksum verification failed: " + asset.name, ANTICHEBURNET_VERSION, latest_version);
     }
 
+    if (release.xray_required) {
+        try { native_xray.check_migration(); }
+        catch (error) {
+            action_fail("anticheburnet", "install", "Xray migration cancelled before stopping services: " + error, ANTICHEBURNET_VERSION, latest_version);
+        }
+    }
     let retired = is_apk() ? retired_xray_packages() : [];
     if (!prepare_xray_removal(retired))
         action_fail("anticheburnet", "install", "Xray is required by another package; update cancelled before stopping services", ANTICHEBURNET_VERSION, latest_version);
@@ -2110,6 +2117,9 @@ function install_anticheburnet(requested_version, resolved_release) {
 
     report_update_progress("restarting", "");
     restart_anticheburnet_after_successful_change();
+    if (release.xray_required && native_xray.standalone_enabled() &&
+        !command_success_from_args([ "/etc/init.d/anticheburnet-xray", "reload" ]))
+        action_fail("anticheburnet", "install", "Standalone Xray failed to reload; configuration backup: " + backup_dir, ANTICHEBURNET_VERSION, latest_version);
     clear_version_caches();
     if (anticheburnet_suite_needs_update(release, latest_version))
         action_fail("anticheburnet", "install", "Release installation is incomplete; configuration backup: " + backup_dir, ANTICHEBURNET_VERSION, latest_version);

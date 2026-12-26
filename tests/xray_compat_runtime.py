@@ -24,6 +24,7 @@ from cryptography.x509.oid import NameOID
 
 WORK = None
 XRAY = None
+SERVER_XRAY = None
 SING = None
 CAMOUFLAGE = None
 RUNNER = []
@@ -134,9 +135,9 @@ def fetch(proxy, dest, tls=False):
 def running(exe, config, label, listen_port):
     path = WORK / (label + '.json')
     path.write_text(json.dumps(config), encoding='utf-8')
-    args = [str(exe), 'run', '-config' if exe == XRAY else '-c', str(path)]
-    check = args[:2] + (['-test'] if exe == XRAY else []) + args[2:]
-    if exe != XRAY:
+    args = [str(exe), 'run', '-c' if exe == SING else '-config', str(path)]
+    check = args[:2] + ([] if exe == SING else ['-test']) + args[2:]
+    if exe == SING:
         check[1] = 'check'
     cp = subprocess.run(RUNNER + check, capture_output=True, timeout=15)
     if cp.returncode:
@@ -220,7 +221,8 @@ def main():
     cases += [('encryption', str(i), None) for i in range(len(encryption_pairs))]
     cases += [('xhttp-reality', mode, 'chrome') for mode in ['auto', 'packet-up', 'stream-up', 'stream-one']]
     cases += [('native-socks-bridge', '', None)]
-    cases += [('native-xdrive-local', '', None)]
+    cases += [('native-xdrive-local', variant, None) for variant in ['legacy', 'auto']]
+    cases += [('native-multiplex', variant, None) for variant in ['legacy', 'flat', 'vmess']]
     cases += [('reality-mldsa', variant, 'chrome') for variant in ['valid', 'wrong-key', 'missing-proof']]
     cases += [('xhttp-split', 'packet-up', None)]
     cases += [('grpc', 'tls', None), ('grpc', 'reality', 'chrome')]
@@ -273,7 +275,8 @@ def main():
         decryption = 'none'
         if kind == 'encryption':
             decryption, out['encryption'] = encryption_pairs[int(variant)]
-        server = {'log': {'loglevel': 'debug'}, 'inbounds': [{'listen': '127.0.0.1', 'port': listen, 'protocol': 'vless', 'settings': {'clients': [user], 'decryption': 'none'}, 'streamSettings': stream}], 'outbounds': [{'protocol': 'freedom', 'settings': {'finalRules': [{'action': 'allow', 'ip': ['127.0.0.1']} ]}}]}
+        firewall = 'firewall' if SERVER_XRAY == XRAY else 'finalRules'
+        server = {'log': {'loglevel': 'debug'}, 'inbounds': [{'listen': '127.0.0.1', 'port': listen, 'protocol': 'vless', 'settings': {'clients': [user], 'decryption': 'none'}, 'streamSettings': stream}], 'outbounds': [{'protocol': 'freedom', 'settings': {firewall: [{'action': 'allow', 'ip': ['127.0.0.1']} ]}}]}
         server['inbounds'][0]['settings']['decryption'] = decryption
         client = {'log': {'level': 'debug'}, 'inbounds': [{'type': 'socks', 'listen': '127.0.0.1', 'listen_port': proxy}], 'outbounds': [out], 'route': {'final': 'proxy'}}
         if kind == 'native-socks-bridge':
@@ -282,7 +285,7 @@ def main():
         native_client = None
         server_ready = listen
         if kind == 'native-xdrive-local':
-            storage = WORK/'xdrive-storage'
+            storage = WORK/('xdrive-storage-' + variant)
             storage.mkdir(exist_ok=True)
             native_proxy, server_ready = port(), port()
             xdrive = {'network': 'xdrive', 'security': 'none', 'xdriveSettings': {
@@ -293,17 +296,34 @@ def main():
             server['inbounds'][0]['settings']['decryption'] = decrypt
             server['inbounds'].append({'listen': '127.0.0.1', 'port': server_ready,
                 'protocol': 'socks', 'settings': {'auth': 'noauth', 'udp': True}})
-            native_client = prepare_native({'log': {'loglevel': 'debug'}, 'outbounds': [{
-                'protocol': 'vless', 'tag': 'native', 'settings': {'vnext': [{
-                    'address': '127.0.0.1', 'port': listen, 'users': [{'id': UUID, 'encryption': encrypt}]}]},
-                'mux': {'enabled': True, 'concurrency': 128}, 'streamSettings': xdrive}]}, native_proxy)
+        if kind in ['native-xdrive-local', 'native-multiplex']:
+            if kind == 'native-multiplex':
+                native_proxy = port()
+                encrypt = 'none'
+            protocol = 'vmess' if variant == 'vmess' else 'vless'
+            account = {'id': UUID, 'encryption': encrypt}
+            if protocol == 'vmess':
+                server['inbounds'][0].update(protocol='vmess', settings={'clients': [user]})
+                account = {'id': UUID, 'security': 'auto'}
+            endpoint = {'address': '127.0.0.1', 'port': listen}
+            outbound = {'protocol': protocol, 'tag': 'native'}
+            if kind == 'native-xdrive-local':
+                outbound['streamSettings'] = xdrive
+            if variant in ['legacy', 'vmess']:
+                outbound['settings'] = {'vnext': [dict(endpoint, users=[account])]}
+                outbound['mux'] = {'enabled': True, 'concurrency': 8, 'xudpConcurrency': 4}
+            else:
+                outbound['settings'] = dict(endpoint, **account)
+                if variant == 'flat':
+                    outbound['settings']['multiplex'] = {'maxInnerConns': 8, 'xudpMaxInnerConns': 4}
+            native_client = prepare_native({'log': {'loglevel': 'debug'}, 'outbounds': [outbound]}, native_proxy)
             client['outbounds'] = [{'type': 'socks', 'tag': 'proxy', 'server': '127.0.0.1',
                                    'server_port': native_proxy, 'version': '5'}]
         reject = kind == 'reality-mldsa' and variant != 'valid'
         started = False
         try:
             with contextlib.ExitStack() as stack:
-                stack.enter_context(running(XRAY, server, label+'-server', server_ready))
+                stack.enter_context(running(SERVER_XRAY, server, label+'-server', server_ready))
                 if native_client is not None:
                     stack.enter_context(running(XRAY, native_client, label+'-native', native_proxy))
                 stack.enter_context(running(SING, client, label+'-client', proxy))
@@ -311,6 +331,10 @@ def main():
                 fetch(proxy, httpd.server_port)
                 fetch(proxy, httpsd.server_port, True)
                 udp_fetch(proxy, echo.getsockname()[1])
+            if native_client is not None:
+                log = (WORK / (label+'-native.log')).read_text(encoding='utf-8')
+                for network in ['tcp', 'udp']:
+                    assert 'multiplex: dispatching request to ' + network + ':' in log, network + ' bypassed multiplex'
             if reject: raise AssertionError('invalid ML-DSA authentication was accepted')
             result = {'case': label, 'ok': True, 'checks': ['HTTP 262144 bytes', 'TLS1.3 HTTP 262144 bytes', 'UDP echo']}
         except Exception as exc:
@@ -324,13 +348,14 @@ def main():
     camo_log.close()
     echo.close()
     (WORK/'results.json').write_text(json.dumps(results, indent=2), encoding='utf-8')
-    raise SystemExit(0 if all(r['ok'] for r in results) else 1)
+    raise SystemExit(0 if results and all(r['ok'] for r in results) else 1)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--binary', required=True)
     parser.add_argument('--xray', required=True)
+    parser.add_argument('--legacy-server', help='Previous Xray server binary for backward compatibility checks')
     parser.add_argument('--camouflage', required=True)
     parser.add_argument('--work', required=True)
     parser.add_argument('--runner', default='')
@@ -338,6 +363,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
     WORK = pathlib.Path(args.work).resolve(); WORK.mkdir(parents=True, exist_ok=True)
     SING = pathlib.Path(args.binary).resolve(); XRAY = pathlib.Path(args.xray).resolve()
+    SERVER_XRAY = pathlib.Path(args.legacy_server).resolve() if args.legacy_server else XRAY
     CAMOUFLAGE = pathlib.Path(args.camouflage).resolve()
     RUNNER = [args.runner] if args.runner else []
     CASE_FILTER = args.case

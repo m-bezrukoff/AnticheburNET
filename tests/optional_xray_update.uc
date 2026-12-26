@@ -37,4 +37,8 @@ installed = { "anticheburnet-xray": true };
 check(length(retired_xray_packages()) == 0, "configured native Xray was selected for removal");
 installed["xray-core"] = true;
 check(length(retired_xray_packages()) == 1 && retired_xray_packages()[0] == "xray-core", "conflicting legacy package was retained with managed Xray");
+events=[];
+run_logged=function(label,command){delete installed["xray-core"];return true;};
+check(remove_retired_xray(retired_xray_packages()) && index(join(" ",events),"anticheburnet-xray")<0,
+    "removing a conflicting package stopped the retained native service");
 print("Optional Xray migration, dependency and failure checks passed\n");

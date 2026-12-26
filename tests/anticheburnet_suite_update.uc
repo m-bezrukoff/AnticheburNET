@@ -159,6 +159,13 @@ install_ok = true;
 reset(); complete_install = false; expect_failure("incomplete package transaction");
 check(!suite_complete, "incomplete core installation was reported as a complete release");
 complete_install = true;
+reset();
+suite.xray_required=true;
+native_xray.check_migration=function(){push(events,"preflight");die("conflicting accounts");};
+expect_failure("ambiguous native configuration");
+check(index(events,"preflight")>=0 && index(events,"stop")<0 && index(events,"install")<0,
+    "native migration failure disrupted the running suite");
+suite.xray_required=false;
 installed_versions["anticheburnet-amneziawg"] = "3.1.20260828-r4";
 
 let called = "";
@@ -192,10 +199,10 @@ print("Complete-suite update, configuration and failure checks passed\n");
 native_xray.required = function() { return true; };
 installed_versions["anticheburnet-amneziawg"] = "3.1.20260828-r4";
 suite.xray_required = true;
-push(suite.packages, {name:"anticheburnet-xray_26.11.9-r1_aarch64_cortex-a53.apk",url:root_url+"anticheburnet-xray_26.11.9-r1_aarch64_cortex-a53.apk"});
+push(suite.packages, {name:"anticheburnet-xray_26.12.22-r1_aarch64_cortex-a53.apk",url:root_url+"anticheburnet-xray_26.12.22-r1_aarch64_cortex-a53.apk"});
 check(anticheburnet_cores_need_update(suite), "missing required native Xray did not trigger installation");
-installed_versions["anticheburnet-xray"] = "26.11.9-r1";
+installed_versions["anticheburnet-xray"] = "26.12.22-r1";
 check(!anticheburnet_cores_need_update(suite) && length(retired_xray_packages()) == 0,"current required native Xray was removed or reinstalled");
-installed_versions["anticheburnet-xray"] = "26.10.31-r1";
+installed_versions["anticheburnet-xray"] = "26.11.9-r1";
 check(anticheburnet_cores_need_update(suite), "old required native Xray was not upgraded");
 print("Required native Xray installation, preservation and version checks passed\n");

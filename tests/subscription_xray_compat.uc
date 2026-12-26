@@ -9,6 +9,29 @@ let original = {
 let converted = convert_xray_vless(original, "test");
 check(converted.tls.reality.public_key == "new-key", "REALITY password alias or precedence lost");
 check(converted.tls.reality.mldsa65_verify == "signature-key", "ML-DSA verification was silently dropped");
+let flat = {protocol:"vless",tag:"proxy",settings:{address:"example.com",port:443,
+    id:original.settings.vnext[0].users[0].id,encryption:"none"},streamSettings:original.streamSettings};
+check(sprintf("%J",convert_xray_vless(flat,"test"))==sprintf("%J",converted),"flat VLESS differs from legacy");
+let socks = {tag:"hop",protocol:"socks",settings:{address:"localhost",port:1080,user:"u",pass:"p"}};
+let old_socks = {tag:"hop",protocol:"socks",settings:{servers:[{address:"localhost",port:1080,users:[{user:"u",pass:"p"}]}]}};
+let hop = convert_xray_socks(socks,"hop");
+check(hop.username=="u" && hop.password=="p" && sprintf("%J",hop)==sprintf("%J",convert_xray_socks(old_socks,"hop")),
+    "SOCKS login lost in flat or nested format");
+flat.streamSettings.sockopt={dialerProxy:"hop"};
+let chain=normalize_xray_configs([{outbounds:[flat,old_socks]}]);
+check(length(chain)==2 && chain[0].detour==chain[1].tag && chain[1].__anticheburnet_hidden,
+    "mixed-format hop lost");
+check(!length(normalize_xray_configs([{outbounds:[flat]}])),"missing detour became a direct connection");
+check(xray_skipped_configs([{outbounds:[flat]}])==1,"missing detour silently dropped");
+delete flat.streamSettings.sockopt;
+flat.settings.multiplex={maxInnerConns:8,xudpProxyUDP443:"reject"};
+check(index(xray_native_requirements([{outbounds:[flat]}]),"Multiplex")>=0,"native Multiplex hint lost");
+delete flat.settings.multiplex;
+let bad={protocol:"vless",settings:{vnext:original.settings.vnext,address:"mixed.example"}};
+let mixed=[{outbounds:[original]},{outbounds:[bad]},{outbounds:[flat]}];
+check(length(normalize_xray_configs(mixed))==2 && xray_skipped_configs(mixed)==1,"mixed subscription count changed");
+check(convert_xray_socks({settings:{servers:[{},{}]}},"bad")==null,"multiple SOCKS endpoints silently truncated");
+check(convert_xray_socks({settings:socks.settings,streamSettings:{security:"tls"}},"bad")==null,"SOCKS TLS silently stripped");
 original.streamSettings = {network:"xdrive",security:"tls"};
 check(convert_xray_vless(original, "test") == null, "XDRIVE silently became RAW");
 check(!normalize_sing_box_json_value({outbounds:[original]}, "/rejected.json"), "unsupported Xray JSON fell back to sing-box JSON");
@@ -39,6 +62,7 @@ original.streamSettings = {network:"xhttp",security:"tls",xhttpSettings:{path:"/
     extra:{uplinkHTTPMethod:"OPTIONS",h2Params:{MaxConcurrentStreams:64}}}};
 converted = convert_xray_vless(original, "options-test");
 check(converted.transport.uplink_http_method == "OPTIONS", "XHTTP OPTIONS method lost");
+check(index(xray_native_requirements([{outbounds:[original]}]),"h2Params")>=0,"native h2Params hint lost");
 original.streamSettings = {network:"xdrive",security:"tls",xdriveSettings:{service:"s3",
     s3:{endpoint:"https://s3.example",bucket:"test",region:"test"}}};
 check(convert_xray_vless(original, "s3-test") == null, "XDRIVE S3 silently became RAW");

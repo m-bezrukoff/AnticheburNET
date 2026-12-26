@@ -17,4 +17,6 @@ sections[0].action="connection";delete sections[0].outbound_jsons;sections[0].ou
 check(installer_xray_required(),"installer missed the legacy singular JSON option");
 sections=[];standalone="1";
 check(installer_xray_required(),"enabled standalone Xray was not preserved");
+standalone="on";
+check(installer_xray_required(),"boolean standalone option lost");
 print("Installer native Xray requirement selection passed\n");

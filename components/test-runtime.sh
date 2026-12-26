@@ -31,7 +31,7 @@ cat > "$test_dir/hy-client.json" <<'JSON'
 JSON
 if [[ "${BUILD_XRAY:-0}" == 1 ]]; then
 cat > "$test_dir/xray-native.json" <<'JSON'
-{"outbounds":[{"tag":"direct","protocol":"freedom","settings":{"finalRules":[{"action":"allow","ip":["127.0.0.1"]}]}}],"routing":{"rules":[{"type":"field","domain":["geosite:cn"],"outboundTag":"direct"},{"type":"field","ip":["geoip:private"],"outboundTag":"direct"}]}}
+{"outbounds":[{"tag":"direct","protocol":"freedom","settings":{"firewall":[{"action":"allow","ip":["127.0.0.1"]}]}}],"routing":{"rules":[{"type":"field","domain":["geosite:cn"],"outboundTag":"direct"},{"type":"field","ip":["geoip:private"],"outboundTag":"direct"}]}}
 JSON
 ucode -L "$ANTICHEBURNET_LIB" "$root/components/xray/files/usr/lib/anticheburnet-components/xray.uc" prepare "$test_dir/xray-native.json" "$test_dir/xray.json"
 export ANTICHEBURNET_XRAY_ASSET_SOURCE="$work/anticheburnet-xray-root/usr/share/xray"
@@ -52,6 +52,15 @@ print("Full DAT GeoIP/GeoSite conversion passed\n");
 # A second invocation must reuse the verified RAM cache.
 [[ "$(sh "$root/components/xray/files/usr/bin/anticheburnet-xray-assets")" == "$XRAY_LOCATION_ASSET" ]]
 qemu-aarch64 "$work/xray/xray" run -test -config "$test_dir/xray.json"
+cat > "$test_dir/run-xray" <<'SH'
+#!/bin/sh
+exec qemu-aarch64 "$TEST_XRAY" "$@"
+SH
+chmod 700 "$test_dir/run-xray"
+TEST_XRAY="$work/xray/xray" ANTICHEBURNET_XRAY_BIN="$test_dir/run-xray" \
+  ANTICHEBURNET_XRAY_ASSETS="$work/anticheburnet-xray-root/usr/bin/anticheburnet-xray-assets" \
+  ANTICHEBURNET_XRAY_PROFILE_DIR="$test_dir/profiles" \
+  ucode -L "$ANTICHEBURNET_LIB" "$root/tests/native_xray_preflight.uc" "$test_dir/manifest.json"
 qemu-aarch64 "$work/xray/xray" run -config "$test_dir/xray.json" > "$test_dir/xray.log" 2>&1 &
 pids+=("$!")
 python3 "$root/tests/xray_compat_runtime.py" --runner qemu-aarch64 \
